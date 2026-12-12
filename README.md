@@ -8,11 +8,11 @@ Un clon funcional y estéticamente premium de la aplicación móvil de ChatGPT, 
 
 ## ✨ Características
 
-- **Interfaz de Usuario Premium**: Clonación fiel de la paleta de colores y tipografía de ChatGPT.
-- **Animaciones Suaves**: Logo de OpenAI animado al inicio de la aplicación.
+- **Interfaz de Usuario Premium**: Inicio, Explorar, pestañas y hojas nativas de iOS. Los controles usan Liquid Glass en iOS 26.
+- **Animaciones Suaves**: Reanimated anima los cambios de pantalla y la llegada de mensajes.
 - **Manejo Inteligente del Teclado**: Ajuste instantáneo del layout para una experiencia de escritura fluida.
-- **Backend Robusto**: Integración con la API de OpenAI (GPT-4o-mini) mediante FastAPI.
-- **Gestión de Estado Global**: Uso de Context API para manejar la conversación y el estado de carga.
+- **Backend Robusto**: FastAPI transmite la respuesta de GPT-4o mini por fragmentos.
+- **Gestión de Estado Global**: El historial, los proyectos, los borradores y las preferencias se guardan en el dispositivo.
 
 ## 🛠️ Tecnologías Utilizadas
 
@@ -58,18 +58,29 @@ uvicorn app:app --reload --port 5000 --host 0.0.0.0
 ```bash
 cd frontend
 # Instalar dependencias
-npm install
+npm ci --legacy-peer-deps
 
 # Configurar .env
 # Crea un archivo .env con la IP de tu computadora:
 # EXPO_PUBLIC_API_URL=http://TU_IP_LOCAL:5000
 
-# Iniciar Expo
-npx expo start -c
+# Compilar y abrir el simulador de iOS
+npx expo run:ios
 ```
 
+## Arquitectura
+
+FastAPI recibe el historial de la conversación en `POST /chat`. El cliente móvil solicita `application/x-ndjson` para recibir fragmentos en tiempo real. Los clientes JSON reciben la respuesta completa en `response`.
+
+- `backend/chat/domain.py` define los mensajes y sus roles.
+- `backend/chat/application.py` prepara la conversación y define el puerto del modelo.
+- `backend/chat/adapters/` conecta el caso de uso con HTTP y OpenAI. `backend/app.py` configura el cliente y su ciclo de vida.
+- `frontend/services/` contiene el cliente de streaming, la lectura de adjuntos y el repositorio local de conversaciones.
+
+Para ejecutar las pruebas del backend desde `backend/`, usa `python -m unittest discover -s tests`.
+
 ## 📱 Notas de Desarrollo
-- Para probar en un dispositivo físico con Expo Go, asegúrate de que tanto el teléfono como la PC estén en la misma red Wi-Fi y usa la IP local en el archivo `.env` del frontend.
+- Para probar la compilación nativa en un dispositivo físico, asegúrate de que tanto el teléfono como la PC estén en la misma red Wi-Fi y usa la IP local en el archivo `.env` del frontend.
 - El servidor de backend debe iniciarse con `--host 0.0.0.0` para permitir conexiones externas.
 
 ---

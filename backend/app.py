@@ -1,46 +1,32 @@
-from socket import socket
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from openai import OpenAI
-from dotenv import load_dotenv
+from contextlib import asynccontextmanager
 import os
+from pathlib import Path
 
-load_dotenv()
+from dotenv import load_dotenv
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from openai import AsyncOpenAI
 
-
-app = FastAPI()
-client = OpenAI(api_key=os.getenv("API_KEY"))
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-@app.get("/")
-def read_root():
-    return {"message": "Hello World"}
+from chat.adapters.http import router
+from chat.adapters.openai_model import OpenAIChatModel
+from chat.application import ReplyToConversation
 
 
-@app.post("/chat")
-async def chat(request: Request):
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_dotenv(Path(__file__).with_name(".env"))
+    api_key = os.getenv("API_KEY") or os.getenv("OPENAI_API_KEY")
+    client = AsyncOpenAI(api_key=api_key, timeout=40, max_retries=0) if api_key else None
+    app.state.reply_to_conversation = (
+        ReplyToConversation(OpenAIChatModel(client, "gpt-4o-mini")) if client else None
+    )
     try:
-        data: dict = await request.json()
-        messages = data.get("messages", [])
-        
-        # Si no hay mensajes de sistema, agregamos uno por defecto
-        if not any(msg.get("role") == "system" for msg in messages):
-            messages.insert(0, {"role": "system", "content": "Eres un asistente de inteligencia artificial"})
+        yield
+    finally:
+        if client:
+            await client.close()
 
-        response = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=messages
-        )
-        print(response.choices[0].message.content)
-        return {"response": response.choices[0].message.content}
 
-    except Exception as e: 
-        return {"error": str(e)}
-
+app = FastAPI(lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+app.include_router(router)
