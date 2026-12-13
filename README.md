@@ -11,7 +11,8 @@ Un clon funcional y estéticamente premium de la aplicación móvil de ChatGPT, 
 - **Interfaz de Usuario Premium**: Inicio, Explorar, pestañas y hojas nativas de iOS. Los controles usan Liquid Glass en iOS 26.
 - **Animaciones Suaves**: Reanimated anima los cambios de pantalla y la llegada de mensajes.
 - **Manejo Inteligente del Teclado**: Ajuste instantáneo del layout para una experiencia de escritura fluida.
-- **Backend Robusto**: FastAPI transmite la respuesta de GPT-4o mini por fragmentos.
+- **Modelos de chat**. Toca el modelo en la cabecera para elegir GPT-4o mini, GPT-4.1, GPT-5.4 mini o GPT-5.5. La app recuerda la selección de cada chat y usa la última elección para conversaciones nuevas.
+- **Imágenes**: Pide una imagen en el chat o pulsa **+ → Crear imagen**. Toca el resultado para ampliarlo o compartirlo en iOS. La galería de **Explorar → Imágenes** reúne las creaciones de tus chats en el dispositivo.
 - **Gestión de Estado Global**: El historial, los proyectos, los borradores y las preferencias se guardan en el dispositivo.
 
 ## 🛠️ Tecnologías Utilizadas
@@ -49,6 +50,8 @@ pip install -r requirements.txt
 # Configurar .env
 # Crea un archivo .env con tu API_KEY de OpenAI:
 # API_KEY=tu_api_key_aqui
+# Opcional para usar otro modelo compatible con la API de imágenes
+# OPENAI_IMAGE_MODEL=gpt-image-2.5-flare
 
 # Iniciar servidor
 uvicorn app:app --reload --port 5000 --host 0.0.0.0
@@ -71,6 +74,10 @@ npx expo run:ios
 ## Arquitectura
 
 FastAPI recibe el historial de la conversación en `POST /chat`. El cliente móvil solicita `application/x-ndjson` para recibir fragmentos en tiempo real. Los clientes JSON reciben la respuesta completa en `response`.
+
+El campo opcional `model` acepta `gpt-4o-mini` (predeterminado), `gpt-4.1`, `gpt-5.4-mini` o `gpt-5.5`. La generación de imágenes utiliza `OPENAI_IMAGE_MODEL` por separado.
+
+El campo opcional `mode` admite `text` (predeterminado), `auto` (el modelo decide si debe crear una imagen) e `image` (usa el último mensaje como descripción). Durante la generación, el cliente recibe el estado `generating_image`, luego el JPEG en base64 y su descripción. La app guarda el archivo en su carpeta de documentos y el historial conserva el nombre del archivo.
 
 - `backend/chat/domain.py` define los mensajes y sus roles.
 - `backend/chat/application.py` prepara la conversación y define el puerto del modelo.

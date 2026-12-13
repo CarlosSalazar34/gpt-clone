@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as Speech from 'expo-speech';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ConversationThread } from '../components/ConversationThread';
+import { ChatImage } from '../components/ChatImage';
 import { useColors } from '../constants/colors';
 import { useChat } from '../context/DataContext';
 import { InputContext } from '../context/InputContext';
@@ -17,17 +18,18 @@ import { StartChat } from '../components/StartChat';
 import { useDictation } from '../components/useDictation';
 
 import Animated from 'react-native-reanimated';
-import { screenIn } from '../components/motion';
+import { screenIn, screenOut } from '../components/motion';
+import { chatModels, type ChatModel } from '../services/chat';
 import type { Tab } from '../components/TabBar';
 import { NativeTabs, SheetStack } from '../components/NativeNavigation';
 import { pickTextAttachment } from '../services/attachment';
-type Panel = 'voice' | 'settings' | 'projects' | 'tool' | 'tools' | 'model' | null;
+type Panel = 'voice' | 'settings' | 'projects' | 'images' | 'tool' | 'tools' | 'model' | null;
 const pinKey = 'gpt-clone.pinned-tool';
 
 export const HomePage = () => {
   const c = useColors();
   const chat = useChat();
-  const { message, setMessage } = useContext(InputContext)!;
+  const { message, setMessage, imageMode, setImageMode, clearDraft } = useContext(InputContext)!;
   const [tab, setTab] = useState<Tab>('Inicio');
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
@@ -44,6 +46,7 @@ export const HomePage = () => {
   const input = useRef<TextInput>(null);
   const voice = useDictation();
   const explore = tab === 'Explorar';
+  const model = chatModels[chat.model];
 
   useEffect(() => {
     AsyncStorage.multiGet([pinKey, 'gpt-clone.appearance']).then(([[, name], [, theme]]) => {
@@ -69,13 +72,19 @@ export const HomePage = () => {
     setTab(next);
   }
   function selectChat(id?: string, project?: string) {
-    dismiss(); setHistory(false); setPanel(null); setTab(id === 'dot' ? 'Dot' : 'Inicio');
-    if (!id && !chat.messages.length) setMessage('');
+    dismiss(); setPanel(null); setTab(id === 'dot' ? 'Dot' : 'Inicio');
+    if (!id && !chat.messages.length) clearDraft();
     if (id) chat.openChat(id); else chat.startChat(project);
   }
   function openTool(item: Tool) {
     dismiss(); setTool(item); setFolder(''); setFolderName('');
-    setPanel(item.name === 'Proyectos' ? 'projects' : 'tool');
+    if (item.name === 'Imágenes') setPanel('images');
+    else setPanel(item.name === 'Proyectos' ? 'projects' : 'tool');
+  }
+  function createImage() {
+    closePanel();
+    if (explore) setTab(chat.active === 'dot' ? 'Dot' : 'Inicio');
+    setImageMode(true);
   }
   function togglePin(item: Tool) {
     const next = pinned?.name === item.name ? undefined : item;
@@ -89,7 +98,7 @@ export const HomePage = () => {
   }
   function send() {
     if (!message.trim() || chat.isLoading || !chat.ready) return;
-    dismiss(); void chat.send(message); setMessage('');
+    dismiss(); void chat.send(message, imageMode); clearDraft();
   }
   async function sendVoice() {
     if (!voiceDraft.trim() || chat.isLoading || !chat.ready) return;
@@ -109,13 +118,26 @@ export const HomePage = () => {
 
   const sheet = panel && <>
     {panel === 'model' && <Sheet title="Modelo" close={closePanel}>
-      <Row icon="chatbubble-outline" title="GPT-4o mini" selected onPress={closePanel} />
+      <ScrollView>
+        {(Object.keys(chatModels) as ChatModel[]).map(id => <Row key={id} icon="chatbubble-outline"
+          title={chatModels[id]} selected={chat.model === id} onPress={() => { chat.selectModel(id); closePanel(); }} />)}
+        <Text style={[s.description, { color: c.secondary }]}>Se aplicará al próximo mensaje. Las imágenes usan un modelo específico.</Text>
+      </ScrollView>
     </Sheet>}
     {panel === 'tools' && <Sheet title="Añadir al mensaje" close={closePanel}>
+      <Row icon="image-outline" title="Crear imagen" onPress={createImage} selected={imageMode} />
       <Row icon="document-text-outline" title="Adjuntar un archivo .txt" onPress={async () => {
         const attachment = await pickTextAttachment();
         if (attachment) { setMessage(draft => [draft, attachment].filter(Boolean).join('\n\n')); closePanel(); }
       }} />
+    </Sheet>}
+    {panel === 'images' && <Sheet title="Imágenes" close={closePanel}>
+      <Row icon="add-circle-outline" title="Crear imagen" onPress={createImage} />
+      <ScrollView contentContainerStyle={s.gallery}>
+        {chat.chats.flatMap(item => item.messages.map(message =>
+          message.imageFile && <ChatImage key={message.imageFile} filename={message.imageFile} prompt={message.content} thumbnail />
+        ))}
+      </ScrollView>
     </Sheet>}
     {panel === 'settings' && <Sheet title="Apariencia" close={closePanel}>
       {(['Sistema', 'Claro', 'Oscuro'] as const).map((name, i) => <Row key={name} icon={(['phone-portrait-outline', 'sunny-outline', 'moon-outline'] as const)[i]}
@@ -147,44 +169,48 @@ export const HomePage = () => {
       </ScrollView>
     </Sheet>}
     {panel === 'voice' && <Sheet title="Modo de voz" close={closePanel}>
-      <Text style={[s.description, { color: c.secondary }]}>{voice.listening ? 'Escuchando…' : chat.isLoading ? 'Esperando respuesta…' :
+      <Text numberOfLines={3} ellipsizeMode="head" style={[s.description, { color: c.secondary }]}>{voice.listening ? voiceDraft || 'Escuchando…' : chat.isLoading ? 'Esperando respuesta…' :
         voiceDraft || chat.error || 'Toca el micrófono para hablar.'}</Text>
       <Row icon={voice.listening ? 'stop-circle' : 'mic-outline'} title={voice.listening ? 'Terminar dictado' : 'Hablar'}
-        onPress={() => { void Speech.stop(); void voice.start(setVoiceDraft); }} />
-      {!!voiceDraft.trim() && <Row icon="arrow-up-circle" title="Enviar y escuchar respuesta" onPress={() => void sendVoice()} />}
+        onPress={() => { void voice.start(text => setVoiceDraft([voiceDraft.trim(), text].filter(Boolean).join(' '))); }} />
+      {!voice.listening && !!voiceDraft.trim() && <Row icon="arrow-up-circle" title="Enviar y escuchar respuesta" onPress={() => void sendVoice()} />}
     </Sheet>}
   </>;
 
-  return <SheetStack sheet={sheet} close={closePanel} tall={panel === 'projects'}>
+  return <><SheetStack sheet={sheet} close={closePanel} tall={panel === 'projects' || panel === 'images' || panel === 'model'}>
     <NativeTabs tab={tab} setTab={switchTab} pinned={pinned} openTool={openTool} pinMenu={pinMenu} editing={focused} sheetOpen={!!panel}>
     <KeyboardAvoidingView style={[s.fill, { backgroundColor: c.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <SafeAreaView edges={keyboardVisible ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']} style={s.fill}>
       <StatusBar style={c.background === '#FFFFFF' ? 'dark' : 'light'} />
-      <TopBar explore={explore} voiceAvailable={voice.available}
-        title={tab === 'Dot' ? 'Dot' : !explore && chat.messages.length ? 'ChatGPT' : undefined}
+      <TopBar explore={explore} voiceAvailable={voice.available} model={model}
+        openModel={() => { dismiss(); setPanel('model'); }}
         openMenu={() => { dismiss(); setHistory(true); }}
         action={() => { dismiss(); setVoiceDraft(''); setPanel(explore ? 'settings' : 'voice'); }} />
-      <Animated.View key={tab} entering={screenIn} style={s.fill}>{explore ? <Explore query={query} open={openTool} pin={pinMenu} /> : chat.messages.length ?
-        <ConversationThread key={chat.active} messages={chat.messages} partial={chat.partial} loading={chat.isLoading}
+      <Animated.View key={explore ? tab : chat.active} entering={screenIn} exiting={screenOut} style={s.fill}>{explore ? <Explore query={query} open={openTool} pin={pinMenu} /> : chat.messages.length ?
+        <ConversationThread messages={chat.messages} partial={chat.partial} loading={chat.isLoading} generatingImage={chat.generatingImage}
           error={chat.error} retry={() => void chat.send()} /> :
         tab === 'Dot' ? <View style={s.center}><Icon name="happy-outline" size={42} /><Text style={[s.dotTitle, { color: c.text }]}>Dot</Text></View> :
-        <StartChat project={chat.project} onPick={draft => { setMessage(draft); input.current?.focus(); }} />}</Animated.View>
-      <Entry openMenu={name => { dismiss(); setPanel(name); }} input={input} value={explore ? query : message} onChange={explore ? setQuery : setMessage} search={explore}
+        <StartChat project={chat.project} imageMode={imageMode} onPick={draft => { setMessage(draft); input.current?.focus(); }} />}</Animated.View>
+      <Entry model={model} openMenu={name => { dismiss(); setPanel(name); }} input={input} value={explore ? query : message}
+        onChange={value => { voice.cancel(); (explore ? setQuery : setMessage)(value); }} search={explore}
         expanded={focused} setExpanded={setFocused} onSend={send} disabled={!chat.ready} busy={!explore && chat.isLoading}
+        imageMode={!explore && imageMode} cancelImage={() => setImageMode(false)}
         listening={voice.listening && !panel} voiceAvailable={voice.available}
         onDictate={() => { const base = explore ? query : message; void voice.start(text =>
           (explore ? setQuery : setMessage)([base.trim(), text].filter(Boolean).join(' '))); }} />
       <View pointerEvents="none" style={{ height: keyboardVisible ? 6 : 4 }} />
     </SafeAreaView>
-    {history && <History close={() => setHistory(false)} select={id => selectChat(id)} newChat={() => selectChat()} />}
     </KeyboardAvoidingView>
     </NativeTabs>
-  </SheetStack>;
+  </SheetStack>
+  {history && <History close={() => setHistory(false)} select={id => selectChat(id)} newChat={() => selectChat()} />}
+  </>;
 };
 
 const s = StyleSheet.create({
   fill: { flex: 1 }, center: { flex: 1, justifyContent: 'center', alignItems: 'center', gap: 10 },
   dotTitle: { fontSize: 20, fontWeight: '500' },
   description: { fontSize: 16, lineHeight: 23, marginBottom: 12 },
+  gallery: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12, paddingTop: 10 },
   folderInput: { minHeight: 44, paddingHorizontal: 14, borderRadius: 13, fontSize: 16 },
 });

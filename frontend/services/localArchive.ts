@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Message } from './chat';
+import type { ChatModel, Message } from './chat';
 
-export interface Conversation { id: string; messages: Message[]; project?: string }
-export interface Archive { chats: Conversation[]; projects: string[] }
+export interface Conversation { id: string; messages: Message[]; project?: string; model?: ChatModel }
+export interface Archive { chats: Conversation[]; projects: string[]; preferredModel?: ChatModel }
 export const emptyArchive: Archive = { chats: [], projects: [] };
 const archiveKey = 'gpt-clone.conversations.v1';
 

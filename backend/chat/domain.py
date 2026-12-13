@@ -16,3 +16,14 @@ class Message:
     def __post_init__(self) -> None:
         if not self.content.strip():
             raise ValueError("El mensaje está vacío.")
+
+
+@dataclass(frozen=True)
+class ImageRequest:
+    prompt: str
+
+
+@dataclass(frozen=True)
+class GeneratedImage:
+    prompt: str
+    jpeg_base64: str
